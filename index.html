@@ -2,9 +2,9 @@
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#213b40,#0b1820 85%);color:#fff7df;font:16px system-ui;display:grid;place-items:center}main{width:min(1050px,96vw,145vh);padding:14px 0}header,nav,footer,.line{display:flex;align-items:center;gap:10px}h1{font:bold clamp(20px,3vw,35px) Georgia;margin:0 auto 0 0;letter-spacing:-1px}header{padding:0 2px 14px}b{font-variant-numeric:tabular-nums}header b{background:#0c1c24;border-radius:12px;padding:9px 15px}#gold,.price{color:#ffd174}#hp{color:#ff9387}button{cursor:pointer;background:#253e47;border:1px solid #466169;border-bottom:3px solid #102027;color:inherit;font:700 15px system-ui;padding:11px;border-radius:12px;touch-action:manipulation}button:hover{filter:brightness(1.16)}button:disabled{opacity:.55;cursor:default}.on{background:#37534b;box-shadow:inset 0 0 0 2px #ffce66}section{position:relative}canvas{width:100%;display:block;border-radius:18px;box-shadow:0 0 0 3px #47605b,0 8px 26px #0004;touch-action:manipulation;cursor:pointer}nav{margin-top:16px}nav button{flex:1;min-height:74px}small{display:block;font:13px system-ui;color:#bfd3ce;margin-top:4px}.go{background:linear-gradient(#ffe18c,#f7b544);border-color:#ffd977;border-bottom-color:#a56d2b;color:#28251a}.go small{color:#64431e}footer{margin-top:10px;font-size:14px;color:#c5d7d2}#msg{margin-right:auto}footer button{padding:7px 12px}dialog{color:inherit;background:#162b33;border:1px solid #698678;border-radius:20px;text-align:center;max-width:min(420px,92vw);padding:26px}dialog::backdrop{background:#06141cc9}h2{font: bold 28px Georgia;margin:0}p{line-height:1.6}i{display:inline-block;width:13px;height:13px;transform:rotate(45deg);background:var(--c);margin-right:9px;border:2px solid #fff6}
 @media(max-width:700px){main{width:96vw}header,footer,nav{gap:5px}header b,footer button{font-size:12px;padding:7px}nav button{padding:7px 1px;font-size:12px}small{font-size:10px}.price{display:block}footer{font-size:12px}i{width:9px;height:9px;margin-right:4px}h1{font-size:18px}canvas{border-radius:10px}}
-</style>
+@media(max-width:850px){nav{gap:4px}nav button{font-size:12px;padding:6px 1px}.price{display:block}nav small{font-size:10px}nav i{display:none}}</style>
 <main><header><h1>🌲 Pinewatch</h1><b id=hp></b><b id=gold></b><b id=wave></b></header>
-<section><canvas width=1800 height=960 aria-label="Forest path. Tap a plus sign to build."></canvas></section>
+<section><canvas width=1800 height=960 aria-label="Maze grid. Tap any open square to build."></canvas></section>
 <nav id=bar></nav><footer><span id=msg></span><button id=speed>1×</button><button id=pause aria-label=Pause>Ⅱ</button><button id=help>?</button><button id=reset>Restart</button></footer></main>
 <dialog id=modal></dialog>
 <script>
@@ -18,11 +18,34 @@ function rect(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
 function label(t,x,y,f,s){c.fillStyle=f;c.font='bold '+s+'px system-ui';c.textAlign='center';c.fillText(t,x,y)}
 let seed=941
 function rand(){seed=seed*16807%2147483647;return seed/2147483647}
-const path=[[-25,122],[171,122],[171,365],[385,365],[385,100],[604,100],[604,342],[810,342]]
-const pads=[[92,207],[253,193],[259,289],[91,334],[310,99],[467,178],[526,261],[464,359],[682,153],[687,266],[730,416],[334,431]].map(([x,y])=>({x,y}))
-let len=0,segments=[]
-for(let i=1;i<path.length;i++){let [x,y]=path[i-1],dx=path[i][0]-x,dy=path[i][1]-y,l=Math.hypot(dx,dy);segments.push({x,y,dx,dy,l,start:len});len+=l}
-function pos(d){let a=segments.find(a=>a.start+a.l>=d)||segments.at(-1),k=(d-a.start)/a.l;return [a.x+a.dx*k,a.y+a.dy*k]}
+const cols=13,rows=7,step=60
+const pads=Array.from({length:cols*rows},(_,i)=>({i,x:90+i%cols*step,y:60+Math.floor(i/cols)*step,lv:0}))
+const entrance=pads[39],exit=pads[51]
+for(const p of pads)p.near=[pads[p.i+1],pads[p.i-cols],pads[p.i+cols],pads[p.i-1]].filter(a=>a&&Math.abs(a.x-p.x)<=step)
+let field
+// Flood outward from the keep. Each reachable tile has a downhill route.
+function distances(block){
+ const d=pads.map(()=>Infinity),todo=[exit]
+ d[exit.i]=0
+ for(const p of todo)for(const n of p.near){
+  if(n!==block&&!n.lv&&d[n.i]===Infinity){d[n.i]=d[p.i]+1;todo.push(n)}
+ }
+ return d
+}
+function nextTile(p){return p.near.find(n=>field[n.i]===field[p.i]-1)}
+function advance(m,amount){
+ m.d+=amount;m.offset+=amount
+ while(m.offset>=step){
+  m.offset-=step;m.from=m.to
+  if(m.from===exit)return true
+  m.to=nextTile(m.from)
+ }
+ m.x=m.from.x+(m.to.x-m.from.x)*m.offset/step
+ m.y=m.from.y+(m.to.y-m.from.y)*m.offset/step
+ m.remaining=(field[m.to.i]+1)*step-m.offset
+ return false
+}
+function refund(p){return w===0?p.paid:Math.floor(p.paid*.7)}
 function tree(x,y,s){
 disk(x+5,y,20*s,'#163f3966',8*s);rect(x-4*s,y-17*s,8*s,18*s,'#644933')
 for(let j=0;j<3;j++){let w=(23-j*4)*s,b=y-(7+j*14)*s,t=b-34*s;poly([[x-w,b],[x,t],[x+w,b],[x,b+6*s]],['#135447','#1d7053','#32925b'][j]);poly([[x-w,b],[x,t],[x,b+3*s]],['#247352','#35965b','#66b865'][j])}}
@@ -30,12 +53,10 @@ rect(0,0,900,480,'#89b955')
 for(let i=0;i<900;i++)disk(rand()*900,rand()*480,rand()*39,rand()<.5?'#bacf632e':'#49994b22',rand()*22)
 for(let i=0;i<900;i++){let x=rand()*900,y=rand()*480;line([[x-3,y-4],[x,y],[x+2,y-6]],'#528d465a',1.7);if(rand()<.12)disk(x,y,2,'#ffed91')}
 c.lineJoin='round';c.lineCap='round'
-for(let [w,f] of [[66,'#659346'],[59,'#b7894b'],[53,'#e3af63'],[43,'#f0c780']])line(path,f,w)
-for(let i=0;i<680;i++){let [x,y]=pos(rand()*len);disk(x+rand()*40-20,y+rand()*40-20,rand()*4,rand()<.5?'#b276353b':'#ffedaf70',2)}
-for(let i=60;i<len-40;i+=115){let [x,y]=pos(i),[u,v]=pos(i+1);c.save();c.translate(x,y);c.rotate(Math.atan2(v-y,u-x));line([[-4,-7],[4,0],[-4,7]],'#bc854989',4);c.restore()}
-for(let y=5;y<530;y+=29)for(let x=-8;x<930;x+=29){
-let X=x+rand()*20,Y=y+rand()*17
-if((Y<65||Y>464||X<50&&(Y<93||Y>205)||X>855||X>762&&Y<240||X>212&&X<263&&Y<123||X>520&&X<565&&Y>390)&&pads.every(p=>Math.hypot(p.x-X,p.y-Y+24)>52))tree(X,Y,.65+rand()*.72)}
+for(let x=0;x<940;x+=25)for(let y of [26,500,520])tree(x,y+rand()*10,.65+rand()*.45)
+for(let x of [9,34,861,890])for(let y=30;y<520;y+=31)if(y<207||y>322)tree(x,y,.75+rand()*.28)
+rect(56,26,788,428,'#31573488')
+for(let p of pads)rect(p.x-29,p.y-29,58,58,p.i%2?'#a7ce65dc':'#96c45bdd')
 function castle(x,y){
 disk(x,y,59,'#34493755',16)
 for(let k of [-32,32,0]){let a=x+k,b=y-(k?7:0),h=k?52:78
@@ -44,45 +65,67 @@ for(let j=13;j<h;j+=14)rect(a-15,b-j,24,2,'#b6ac99')
 rect(a-4,b-h+11,8,15,'#323c48')
 poly([[a-24,b-h],[a,b-h-33],[a+24,b-h]],'#284570');poly([[a-24,b-h],[a,b-h-33],[a+6,b-h]],'#508ac3')}
 rect(x-10,y-21,20,21,'#413735');disk(x,y-21,10,'#413735');rect(x-1,y-134,3,26,'#4c4538');poly([[x+2,y-134],[x+32,y-126],[x+2,y-119]],'#ef5842')}
-castle(810,349)
-for(let x of [14,31,48])line([[x-4,113],[x+4,122],[x-4,131]],'#bb532f',4)
-c=ctx;c.lineCap='round'
-const types=[['Archer',60,'Rapid fire','#ffca56',132,10,.42],['Mortar',100,'Area damage','#ff7551',147,34,1.55],['Frost',75,'Slows enemies','#7bf2ff',130,11,.8]]
+rect(0,218,60,44,'#db995a')
+for(let x of [9,25,41])line([[x,232],[x+7,240],[x,248]],'#743d28',4)
+c.save();c.translate(869,258);c.scale(.53,.53);castle(0,0);c.restore()
+for(let [x,t] of [[30,'IN'],[869,'OUT']]){rect(x-25,266,50,24,'#183a35');label(t,x,284,'#fff1c4',16)}
+c=ctx;c.lineCap='round';c.lineJoin='round'
+function drawRoute(){
+ let route=[entrance]
+ while(route.at(-1)!==exit)route.push(nextTile(route.at(-1)))
+ let pts=route.map(p=>[p.x,p.y])
+ line(pts,'#50733699',40);line(pts,'#ffdb83',34)
+ for(let i=1;i<route.length;i++){
+  let a=route[i-1],b=route[i]
+  c.save();c.translate((a.x+b.x)/2,(a.y+b.y)/2);c.rotate(Math.atan2(b.y-a.y,b.x-a.x))
+  line([[-4,-6],[3,0],[-4,6]],'#aa732c',3);c.restore()
+ }
+ for(let p of [entrance,exit]){disk(p.x,p.y,22,'#283f3d');label(p===exit?'⚑':'➜',p.x,p.y+8,'#ffde8b',24)}
+}
+const types=[['Archer',60,'Rapid fire','#ffca56',132,10,.42],['Mortar',100,'Area damage','#ff7551',147,34,1.55],['Frost',75,'Slows enemies','#7bf2ff',130,11,.8],['Dart',15,'Maze builder','#96ff99',95,5,.85]]
 let coins,hp,w,active,paused,rate,sel,kind,mobs,shots,queue,timer,over,hover
 const cost=p=>Math.round(types[p.k][1]*p.lv*.8),range=p=>types[p.k][4]+12*(p.lv-1)
-function init(){coins=165;hp=15;w=0;active=paused=over=false;rate=1;sel=hover=null;kind=0;mobs=[];shots=[];for(let p of pads)p.lv=0;ui()}
+function init(){coins=210;hp=15;w=0;active=paused=over=false;rate=1;sel=hover=null;kind=3;mobs=[];shots=[];for(let p of pads)p.lv=0;field=distances();ui()}
 function ui(note){
 $('hp').textContent='♥ '+hp;$('gold').textContent='● '+coins;$('wave').textContent='Wave '+(w+(active||over?0:1))+'/12'
 $('speed').textContent=rate+'×';$('pause').textContent=paused?'▶':'Ⅱ'
-$('msg').textContent=note||(paused?'Paused':sel?'Range '+range(sel)+' · '+types[sel.k][2]:'Select a tower and tap a + to build.')
+$('msg').textContent=note||(paused?'Paused':sel?'Range '+range(sel)+' · '+types[sel.k][2]:'Tap any square to build. Gold arrows show the route.')
 let p=sel
-$('bar').innerHTML=(p?'<button onclick="choose(kind)">‹ Build<small>'+types[p.k][0]+' • Lv '+p.lv+'</small></button><button onclick="upgrade()" '+(p.lv===3?'disabled':'')+'>'+(p.lv===3?'Max level':'Upgrade <span class=price>● '+cost(p)+'</span>')+'<small>Damage + range</small></button><button onclick="sell()">Sell <span class=price>● '+Math.floor(p.paid*.7)+'</span></button>':types.map(([n,v,d,f],i)=>'<button class="'+(kind===i?'on':'')+'" onclick="choose('+i+')"><i style="--c:'+f+'"></i>'+n+' <span class=price>● '+v+'</span><small>'+d+'</small></button>').join(''))+'<button class=go onclick="start()" '+(active||paused||over?'disabled':'')+'>'+(active?'In battle':'▶ Start wave')+'<small>'+(active?'Wave '+w:['Scouts','Runners','Brutes','Mixed pack','Raiders','Boss wave','Rush','Heavy guard','Swarm','Siege','Stampede','Final boss'][w]||'Complete')+'</small></button>'
+$('bar').innerHTML=(p?'<button onclick="choose(kind)">‹ Build<small>'+types[p.k][0]+' • Lv '+p.lv+'</small></button><button onclick="upgrade()" '+(p.lv===3?'disabled':'')+'>'+(p.lv===3?'Max level':'Upgrade <span class=price>● '+cost(p)+'</span>')+'<small>Damage + range</small></button><button onclick="sell()">Sell <span class=price>● '+refund(p)+'</span></button>':types.map(([n,v,d,f],i)=>'<button class="'+(kind===i?'on':'')+'" onclick="choose('+i+')"><i style="--c:'+f+'"></i>'+n+' <span class=price>● '+v+'</span><small>'+d+'</small></button>').join(''))+'<button class=go onclick="start()" '+(active||paused||over?'disabled':'')+'>'+(active?'In battle':'▶ Start wave')+'<small>'+(active?'Wave '+w:['Scouts','Runners','Brutes','Mixed pack','Raiders','Boss wave','Rush','Heavy guard','Swarm','Siege','Stampede','Final boss'][w]||'Complete')+'</small></button>'
 }
 function choose(i){sel=null;kind=i;ui()}
 function build(p){if(!p)return choose(kind);if(p.lv){sel=p;ui();return}
+if(sel)return choose(kind)
+if(p===entrance||p===exit)return ui('Keep both gates open.')
+if(mobs.some(m=>m.from===p||m.to===p))return ui('A creep is crossing that square.')
+const candidate=distances(p)
+if(!isFinite(candidate[entrance.i])||mobs.some(m=>!isFinite(candidate[m.to.i])))return ui('Leave a route to the exit for every creep.')
 let v=types[kind][1];if(coins<v)return ui('Need '+(v-coins)+' more gold.')
-coins-=v;Object.assign(p,{k:kind,lv:1,paid:v,cd:0,angle:-1});sel=null;ui('Built '+types[kind][0]+'. Tap it to upgrade or sell.')}
+field=candidate;coins-=v;Object.assign(p,{k:kind,lv:1,paid:v,cd:0,angle:-1});sel=null;ui('Built '+types[kind][0]+'. Tap it to upgrade or sell.')}
 function upgrade(){let p=sel,v=cost(p);if(p.lv>=3)return;if(coins<v)return ui('Need '+(v-coins)+' more gold.');coins-=v;p.paid+=v;p.lv++;ui()}
-function sell(){coins+=Math.floor(sel.paid*.7);sel.lv=0;choose(kind)}
-function hit(e){let r=cv.getBoundingClientRect();return pads.find(p=>Math.hypot(p.x-(e.clientX-r.left)*900/r.width,p.y-(e.clientY-r.top)*480/r.height)<38)}
+function sell(){coins+=refund(sel);sel.lv=0;field=distances();choose(kind)}
+function hit(e){
+ let r=cv.getBoundingClientRect(),x=Math.floor(((e.clientX-r.left)*900/r.width-60)/step),y=Math.floor(((e.clientY-r.top)*480/r.height-30)/step)
+ if(x>=0&&x<cols&&y>=0&&y<rows)return pads[y*cols+x]
+}
 cv.onpointermove=e=>hover=hit(e);cv.onpointerleave=()=>hover=null;cv.onclick=e=>{hover=null;build(hit(e))}
 $('speed').onclick=()=>{rate=rate===1?2:1;ui()}
 $('pause').onclick=()=>{paused=!paused;ui()}
 function popup(title,body,restart=false){$('modal').innerHTML='<h2>'+title+'</h2><p>'+body+'</p>'+(!over?'<button onclick="$(\'modal\').close()">'+(restart?'Cancel':'Got it')+'</button> ':'')+(restart?'<button class=go onclick="$(\'modal\').close();init()">New game</button>':'');$('modal').showModal()}
 $('modal').oncancel=e=>{if(over)e.preventDefault()}
 $('reset').onclick=()=>popup('Restart defense?','Your current run will end.',true)
-$('help').onclick=()=>popup('Hold the forest pass','Stop the creatures before they reach the blue keep. Choose a tower, then tap a +. Tap a built tower to upgrade or sell it for 70% of its cost.<br><br>Archers shoot quickly. Mortars hit groups. Frost slows targets for 1.6 seconds. Earn gold for kills and clearing waves. Bosses on waves 6 and 12 cost five hearts if they escape. Survive all 12 waves to win.')
+$('help').onclick=()=>popup('Build a maze','Stop the creatures before they reach the blue keep. Tap any grid square, including the gold route, to build. Use cheap Dart towers to make walls with gaps at alternating ends. Creeps follow the shortest open route and turn at tile centres. Keep a way through. Tap a built tower to upgrade or sell it for a full refund before wave 1 or 70% afterwards.<br><br>Archers shoot quickly. Mortars hit groups. Frost slows targets for 1.6 seconds. Earn gold for kills and clearing waves. Bosses on waves 6 and 12 cost five hearts if they escape. Survive all 12 waves to win.')
 function start(){if(active||paused||over)return;active=true;w++;timer=0;queue=Array.from({length:7+w*2},(_,i)=>w>=3&&i%5===4?2:w>=2&&i%3===1?1:0);if(w%6===0)queue.push(3);ui()}
 function finish(win){over=true;ui();popup(win?'Pinewatch stands!':'The keep fell',win?'All 12 waves defeated with '+hp+' hearts left.':'You reached wave '+w+' of 12.',true)}
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 function tick(dt){
 shots=shots.filter(s=>(s.t-=dt)>0)
 if(!active||over)return
-if(queue.length&&(timer-=dt)<=0){let k=queue.shift(),max=(25+10*w+1.22*w*w)*[1,.68,2.15,8][k];mobs.push({k,d:0,h:max,max,slow:0,v:(60+3*w)*[1,1.6,.7,.55][k]});timer=Math.max(.42,.96-w*.045)}
-for(let m of mobs){m.slow-=dt;m.d+=dt*m.v*(m.slow>0?.48:1);[m.x,m.y]=pos(m.d)
-if(m.d>=len){m.h=0;hp=Math.max(0,hp-(m.k===3?5:1));if(!hp)return finish(false);ui()}}
+if(queue.length&&(timer-=dt)<=0){let k=queue.shift(),max=(25+10*w+1.22*w*w)*[1,.68,2.15,8][k];mobs.push({k,from:entrance,to:nextTile(entrance),offset:0,d:0,h:max,max,slow:0,v:(60+3*w)*[1,1.6,.7,.55][k]});timer=Math.max(.42,.96-w*.045)}
+for(let m of mobs){m.slow-=dt;
+if(advance(m,dt*m.v*(m.slow>0?.48:1))){m.h=0;hp=Math.max(0,hp-(m.k===3?5:1));if(!hp)return finish(false);ui()}}
 for(let p of pads){if(!p.lv||(p.cd-=dt)>0)continue
-let m=null;for(let a of mobs)if(a.h>0&&dist(p,a)<=range(p)&&(!m||a.d>m.d))m=a
+let m=null;for(let a of mobs)if(a.h>0&&dist(p,a)<=range(p)&&(!m||a.remaining<m.remaining))m=a
 if(!m)continue
 let t=types[p.k];p.cd=t[6];p.angle=Math.atan2(m.y-p.y+13,m.x-p.x)
 shots.push({x:p.x,y:p.y-13,u:m.x,v:m.y,t:.19,k:p.k})
@@ -90,15 +133,15 @@ for(let a of mobs)if(a.h>0&&(a===m||p.k===1&&dist(a,m)<63)){a.h-=t[5]*[0,1,1.85,
 mobs=mobs.filter(a=>a.h>0)
 if(!queue.length&&!mobs.length){if(w===12)return finish(true);active=false;coins+=30;ui('Wave cleared! +30 gold. Prepare your defenses.')}}
 function draw(){
-c.drawImage(bg,0,0,900,480)
-let q=sel||hover
+c.drawImage(bg,0,0,900,480);drawRoute()
+let q=sel||hover;if(q&&!q.lv)rect(q.x-28,q.y-28,56,56,'#ffffed60')
 if(q){let r=q.lv?range(q):types[kind][4];disk(q.x,q.y,r,'#fffbd426');c.strokeStyle='#fffddba8';c.lineWidth=2;c.stroke()}
-for(let p of pads){let {x,y,k,lv}=p
+for(let p of pads){let {x,y,k,lv}=p;if(!lv)continue
 disk(x,y+5,29,'#37513466',24);disk(x,y+3,26,'#616b42',23);disk(x,y,26,p===q?'#fff5a0':'#f4dc9d',23);disk(x,y,22,'#88794f',19)
-if(!lv){disk(x,y,20,'#ac965d',17);line([[x-8,y],[x+8,y]],'#fff8ce',5);line([[x,y-8],[x,y+8]],'#fff8ce',5);continue}
 let f=types[k][3];rect(x-17,y-16,34,24,'#485263');disk(x,y+7,17,'#485263',7);rect(x-13,y-15,17,23,'#849398');disk(x,y-13,21,'#2b3948',17);disk(x,y-16,18,f,14)
 c.save();c.translate(x,y-14);c.rotate(p.angle)
-if(k===2){poly([[-14,0],[0,-13],[16,0],[0,13]],'#1679a3');poly([[-8,0],[0,-10],[12,0],[0,10]],'#ddffff')}
+if(k===3){disk(0,0,12,'#225445');poly([[-7,-8],[21,0],[-7,8],[0,0]],'#baff86')}
+else if(k===2){poly([[-14,0],[0,-13],[16,0],[0,13]],'#1679a3');poly([[-8,0],[0,-10],[12,0],[0,10]],'#ddffff')}
 else if(k===1){disk(0,0,14,'#37404d');rect(0,-8,27,16,'#293142');rect(3,-6,20,4,'#717585');rect(23,-10,6,20,'#475561')}
 else{line([[-6,-15],[12,0],[-6,15]],'#6c3926',5);line([[-8,0],[20,0]],'#343442',4);poly([[17,-6],[29,0],[17,6]],'#ffffed')}
 c.restore();for(let j=0;j<lv;j++)disk(x+(j-(lv-1)/2)*9,y+10,3.4,'#ffdf64')}
