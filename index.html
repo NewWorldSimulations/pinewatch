@@ -2,8 +2,9 @@
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#213b40,#0b1820 85%);color:#fff7df;font:16px system-ui;display:grid;place-items:center}main{width:min(1050px,96vw,145vh);padding:14px 0}header,nav,footer,.line{display:flex;align-items:center;gap:10px}h1{font:bold clamp(20px,3vw,35px) Georgia;margin:0 auto 0 0;letter-spacing:-1px}header{padding:0 2px 14px}b{font-variant-numeric:tabular-nums}header b{background:#0c1c24;border-radius:12px;padding:9px 15px}#gold,.price{color:#ffd174}#hp{color:#ff9387}button{cursor:pointer;background:#253e47;border:1px solid #466169;border-bottom:3px solid #102027;color:inherit;font:700 15px system-ui;padding:11px;border-radius:12px;touch-action:manipulation}button:hover{filter:brightness(1.16)}button:disabled{opacity:.55;cursor:default}.on{background:#37534b;box-shadow:inset 0 0 0 2px #ffce66}section{position:relative}canvas{width:100%;display:block;border-radius:18px;box-shadow:0 0 0 3px #47605b,0 8px 26px #0004;touch-action:manipulation;cursor:pointer}nav{margin-top:16px}nav button{flex:1;min-height:74px}small{display:block;font:13px system-ui;color:#bfd3ce;margin-top:4px}.go{background:linear-gradient(#ffe18c,#f7b544);border-color:#ffd977;border-bottom-color:#a56d2b;color:#28251a}.go small{color:#64431e}footer{margin-top:10px;font-size:14px;color:#c5d7d2}#msg{margin-right:auto}footer button{padding:7px 12px}dialog{color:inherit;background:#162b33;border:1px solid #698678;border-radius:20px;text-align:center;max-width:min(420px,92vw);padding:26px}dialog::backdrop{background:#06141cc9}h2{font: bold 28px Georgia;margin:0}p{line-height:1.6}i{display:inline-block;width:13px;height:13px;transform:rotate(45deg);background:var(--c);margin-right:9px;border:2px solid #fff6}
 @media(max-width:700px){main{width:96vw}header,footer,nav{gap:5px}header b,footer button{font-size:12px;padding:7px}nav button{padding:7px 1px;font-size:12px}small{font-size:10px}.price{display:block}footer{font-size:12px}i{width:9px;height:9px;margin-right:4px}h1{font-size:18px}canvas{border-radius:10px}}
-@media(max-width:850px){nav{gap:4px}nav button{font-size:12px;padding:6px 1px}.price{display:block}nav small{font-size:10px}nav i{display:none}}</style>
-<main><header><h1>🌲 Pinewatch</h1><b id=hp></b><b id=gold></b><b id=wave></b></header>
+@media(max-width:850px){nav{gap:4px}nav button{font-size:12px;padding:6px 1px}.price{display:block}nav small{font-size:10px}nav i{display:none}}#difficulty{color:#ffdc91;background:#18313a;border:1px solid #547078;border-radius:10px;padding:8px;font:bold 15px system-ui;cursor:pointer}#difficulty:disabled{cursor:default;opacity:.85}header{flex-wrap:wrap}@media(max-width:700px){#difficulty{font-size:12px;padding:6px 2px}}
+</style>
+<main><header><h1>🌲 Pinewatch</h1><select id="difficulty" aria-label="Difficulty" title="Choose difficulty before wave 1"><option value="0.75">Easy</option><option value="1" selected>Medium</option><option value="1.5">Hard</option></select><b id=hp></b><b id=gold></b><b id=wave></b></header>
 <section><canvas width=1800 height=960 aria-label="Maze grid. Tap any open square to build."></canvas></section>
 <nav id=bar></nav><footer><span id=msg></span><button id=speed>1×</button><button id=pause aria-label=Pause>Ⅱ</button><button id=help>?</button><button id=reset>Restart</button></footer></main>
 <dialog id=modal></dialog>
@@ -85,8 +86,11 @@ function drawRoute(){
 const types=[['Archer',60,'Rapid fire','#ffca56',132,10,.42],['Mortar',100,'Area damage','#ff7551',147,34,1.55],['Frost',75,'Slows enemies','#7bf2ff',130,11,.8],['Dart',15,'Maze builder','#96ff99',95,5,.85]]
 let coins,hp,w,active,paused,rate,sel,kind,mobs,shots,queue,timer,over,hover
 const cost=p=>Math.round(types[p.k][1]*p.lv*.8),range=p=>types[p.k][4]+12*(p.lv-1)
+let healthScale=1
+$('difficulty').onchange=()=>ui('Creep health is '+Math.round(Number($('difficulty').value)*100)+'% of Medium.')
 function init(){coins=210;hp=15;w=0;active=paused=over=false;rate=1;sel=hover=null;kind=3;mobs=[];shots=[];for(let p of pads)p.lv=0;field=distances();ui()}
 function ui(note){
+$('difficulty').disabled=w>0
 $('hp').textContent='♥ '+hp;$('gold').textContent='● '+coins;$('wave').textContent='Wave '+(w+(active||over?0:1))+'/12'
 $('speed').textContent=rate+'×';$('pause').textContent=paused?'▶':'Ⅱ'
 $('msg').textContent=note||(paused?'Paused':sel?'Range '+range(sel)+' · '+types[sel.k][2]:'Tap any square to build. Gold arrows show the route.')
@@ -101,7 +105,7 @@ if(mobs.some(m=>m.from===p||m.to===p))return ui('A creep is crossing that square
 const candidate=distances(p)
 if(!isFinite(candidate[entrance.i])||mobs.some(m=>!isFinite(candidate[m.to.i])))return ui('Leave a route to the exit for every creep.')
 let v=types[kind][1];if(coins<v)return ui('Need '+(v-coins)+' more gold.')
-field=candidate;coins-=v;Object.assign(p,{k:kind,lv:1,paid:v,cd:0,angle:-1});sel=null;ui('Built '+types[kind][0]+'. Tap it to upgrade or sell.')}
+field=candidate;coins-=v;Object.assign(p,{k:kind,lv:1,paid:v,cd:0,angle:-1});sel=null;kind=3;ui('Built '+types[p.k][0]+'. Dart selected.')}
 function upgrade(){let p=sel,v=cost(p);if(p.lv>=3)return;if(coins<v)return ui('Need '+(v-coins)+' more gold.');coins-=v;p.paid+=v;p.lv++;ui()}
 function sell(){coins+=refund(sel);sel.lv=0;field=distances();choose(kind)}
 function hit(e){
@@ -114,14 +118,14 @@ $('pause').onclick=()=>{paused=!paused;ui()}
 function popup(title,body,restart=false){$('modal').innerHTML='<h2>'+title+'</h2><p>'+body+'</p>'+(!over?'<button onclick="$(\'modal\').close()">'+(restart?'Cancel':'Got it')+'</button> ':'')+(restart?'<button class=go onclick="$(\'modal\').close();init()">New game</button>':'');$('modal').showModal()}
 $('modal').oncancel=e=>{if(over)e.preventDefault()}
 $('reset').onclick=()=>popup('Restart defense?','Your current run will end.',true)
-$('help').onclick=()=>popup('Build a maze','Stop the creatures before they reach the blue keep. Tap any grid square, including the gold route, to build. Use cheap Dart towers to make walls with gaps at alternating ends. Creeps follow the shortest open route and turn at tile centres. Keep a way through. Tap a built tower to upgrade or sell it for a full refund before wave 1 or 70% afterwards.<br><br>Archers shoot quickly. Mortars hit groups. Frost slows targets for 1.6 seconds. Earn gold for kills and clearing waves. Bosses on waves 6 and 12 cost five hearts if they escape. Survive all 12 waves to win.')
-function start(){if(active||paused||over)return;active=true;w++;timer=0;queue=Array.from({length:7+w*2},(_,i)=>w>=3&&i%5===4?2:w>=2&&i%3===1?1:0);if(w%6===0)queue.push(3);ui()}
+$('help').onclick=()=>popup('Build a maze','Choose difficulty before wave 1. Easy gives creeps and bosses 25% less health, Hard gives them 50% more. Restart to change difficulty.<br><br>Each build switches back to Dart. Tap any grid square, including the gold route, to build. Use cheap Dart towers to make walls with gaps at alternating ends. Creeps follow the shortest open route and turn at tile centres. Keep a way through. Tap a built tower to upgrade or sell it for a full refund before wave 1 or 70% afterwards.<br><br>Archers shoot quickly. Mortars hit groups. Frost slows targets for 1.6 seconds. Earn gold for kills and clearing waves. Bosses on waves 6 and 12 cost five hearts if they escape. Survive all 12 waves to win.')
+function start(){if(active||paused||over)return;if(w===0)healthScale=Number($('difficulty').value);active=true;w++;timer=0;queue=Array.from({length:7+w*2},(_,i)=>w>=3&&i%5===4?2:w>=2&&i%3===1?1:0);if(w%6===0)queue.push(3);ui()}
 function finish(win){over=true;ui();popup(win?'Pinewatch stands!':'The keep fell',win?'All 12 waves defeated with '+hp+' hearts left.':'You reached wave '+w+' of 12.',true)}
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 function tick(dt){
 shots=shots.filter(s=>(s.t-=dt)>0)
 if(!active||over)return
-if(queue.length&&(timer-=dt)<=0){let k=queue.shift(),max=(25+10*w+1.22*w*w)*[1,.68,2.15,8][k];mobs.push({k,from:entrance,to:nextTile(entrance),offset:0,d:0,h:max,max,slow:0,v:(60+3*w)*[1,1.6,.7,.55][k]});timer=Math.max(.42,.96-w*.045)}
+if(queue.length&&(timer-=dt)<=0){let k=queue.shift(),max=(25+10*w+1.22*w*w)*healthScale*[1,.68,2.15,8][k];mobs.push({k,from:entrance,to:nextTile(entrance),offset:0,d:0,h:max,max,slow:0,v:(60+3*w)*[1,1.6,.7,.55][k]});timer=Math.max(.42,.96-w*.045)}
 for(let m of mobs){m.slow-=dt;
 if(advance(m,dt*m.v*(m.slow>0?.48:1))){m.h=0;hp=Math.max(0,hp-(m.k===3?5:1));if(!hp)return finish(false);ui()}}
 for(let p of pads){if(!p.lv||(p.cd-=dt)>0)continue
